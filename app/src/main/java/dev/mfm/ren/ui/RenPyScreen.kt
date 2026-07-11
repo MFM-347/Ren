@@ -473,7 +473,7 @@ fun RenScreen(viewModel: RenViewModel) {
                   kotlinx.coroutines.delay(itemDelay.toLong())
                   visible = true
                 }
-                AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                   visible = visible,
                   enter =
                     fadeIn(tween(200)) +
