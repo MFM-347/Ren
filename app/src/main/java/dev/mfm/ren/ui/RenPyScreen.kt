@@ -83,10 +83,10 @@ import dev.mfm.ren.ui.components.PreviewItem
 import dev.mfm.ren.viewmodel.RenViewModel
 
 /**
- * Corner radius shared by the folder-selection card and the preview-list
- * panel so the two surfaces read as one visual family. Deliberately softer
- * than [MaterialTheme]'s default `large` (16.dp) shape, without going so
- * large it reads as a pill on a full-width container.
+ * Corner radius shared by the folder-selection card and the preview-list panel
+ * so the two surfaces read as one visual family. Deliberately softer than
+ * [MaterialTheme]'s default `large` (16.dp) shape, without going so large it
+ * reads as a pill on a full-width container.
  */
 private val PanelShape = RoundedCornerShape(20.dp)
 
@@ -106,13 +106,12 @@ private val PanelShape = RoundedCornerShape(20.dp)
  * → crisp, not sluggish Stagger: 40ms per list item → cascade, not wall
  *
  * Surface pass (on top of the motion work above): the folder card and
- * preview-list panel were the two "generic card" spots — an outlined
- * border with no real tonal identity — so both now use [Card] on
- * [PanelShape] with a `surfaceContainerLow` background instead of
- * `OutlinedCard`, giving the screen two clear, consistently-shaped anchor
- * surfaces rather than a border around everything. Typography, spacing,
- * and color continue to come entirely from [MaterialTheme] — no new fonts
- * or dependencies were introduced.
+ * preview-list panel were the two "generic card" spots — an outlined border
+ * with no real tonal identity — so both now use [Card] on [PanelShape] with a
+ * `surfaceContainerLow` background instead of `OutlinedCard`, giving the screen
+ * two clear, consistently-shaped anchor surfaces rather than a border around
+ * everything. Typography, spacing, and color continue to come entirely from
+ * [MaterialTheme] — no new fonts or dependencies were introduced.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

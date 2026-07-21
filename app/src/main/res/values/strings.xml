@@ -8,7 +8,9 @@
     <string name="label_folder">Folder</string>
     <string name="label_base_name">Base name</string>
     <string name="label_order">Sort order</string>
-    <string name="empty_state_hint">Choose a folder and tap Preview to see your renamed files.</string>
+    <string
+    name="empty_state_hint"
+  >Choose a folder and tap Preview to see your renamed files.</string>
 
     <!-- Folder picker -->
     <string name="hint_folder_none">No folder selected</string>

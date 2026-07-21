@@ -25,8 +25,8 @@ import dev.mfm.ren.data.RenamePreview
  * Emphasis is carried by both color and weight, not color alone: when a name
  * actually changes, the new filename renders in `primary` at
  * [FontWeight.SemiBold] so the row reads correctly even for users who can't
- * rely on color to tell states apart. No-op renames de-emphasize the arrow
- * and new name and add an "unchanged" caption instead.
+ * rely on color to tell states apart. No-op renames de-emphasize the arrow and
+ * new name and add an "unchanged" caption instead.
  *
  * Both filenames use tabular figures ("tnum") so sequential numbering — e.g.
  * `IMG_001`, `IMG_002`, `IMG_010` — stays column-aligned as the list is
@@ -75,7 +75,8 @@ fun PreviewItem(preview: RenamePreview, modifier: Modifier = Modifier) {
         style =
           MaterialTheme.typography.bodyMedium.copy(
             fontFeatureSettings = tabularFigures,
-            fontWeight = if (unchanged) FontWeight.Normal else FontWeight.SemiBold,
+            fontWeight =
+              if (unchanged) FontWeight.Normal else FontWeight.SemiBold,
           ),
         color =
           if (unchanged) {

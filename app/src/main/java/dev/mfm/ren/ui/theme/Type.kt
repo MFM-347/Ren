@@ -21,18 +21,34 @@ val provider =
 // just requesting the weights that were already being asked for.
 val bodyFontFamily =
   FontFamily(
-    Font(googleFont = GoogleFont("Inter"), fontProvider = provider, weight = FontWeight.Normal),
-    Font(googleFont = GoogleFont("Inter"), fontProvider = provider, weight = FontWeight.Medium),
     Font(
-      googleFont = GoogleFont("Inter"), fontProvider = provider, weight = FontWeight.SemiBold),
+      googleFont = GoogleFont("Inter"),
+      fontProvider = provider,
+      weight = FontWeight.Normal),
+    Font(
+      googleFont = GoogleFont("Inter"),
+      fontProvider = provider,
+      weight = FontWeight.Medium),
+    Font(
+      googleFont = GoogleFont("Inter"),
+      fontProvider = provider,
+      weight = FontWeight.SemiBold),
   )
 
 val displayFontFamily =
   FontFamily(
-    Font(googleFont = GoogleFont("Inter"), fontProvider = provider, weight = FontWeight.Normal),
-    Font(googleFont = GoogleFont("Inter"), fontProvider = provider, weight = FontWeight.Medium),
     Font(
-      googleFont = GoogleFont("Inter"), fontProvider = provider, weight = FontWeight.SemiBold),
+      googleFont = GoogleFont("Inter"),
+      fontProvider = provider,
+      weight = FontWeight.Normal),
+    Font(
+      googleFont = GoogleFont("Inter"),
+      fontProvider = provider,
+      weight = FontWeight.Medium),
+    Font(
+      googleFont = GoogleFont("Inter"),
+      fontProvider = provider,
+      weight = FontWeight.SemiBold),
   )
 
 // Default Material 3 typography values
