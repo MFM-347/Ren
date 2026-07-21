@@ -22,6 +22,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,11 +33,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -47,7 +51,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -71,12 +74,21 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.mfm.ren.R
 import dev.mfm.ren.data.RenameOrder
 import dev.mfm.ren.ui.components.PreviewItem
 import dev.mfm.ren.viewmodel.RenViewModel
+
+/**
+ * Corner radius shared by the folder-selection card and the preview-list
+ * panel so the two surfaces read as one visual family. Deliberately softer
+ * than [MaterialTheme]'s default `large` (16.dp) shape, without going so
+ * large it reads as a pill on a full-width container.
+ */
+private val PanelShape = RoundedCornerShape(20.dp)
 
 /**
  * Top-level screen for Ren — UI/UX/a11y overhaul with Snapseed-style
@@ -92,6 +104,15 @@ import dev.mfm.ren.viewmodel.RenViewModel
  * Motion spec (mirrors Snapseed's feel): Spring: dampingRatio=0.7,
  * stiffness=400 → slightly bouncy, not wobbly Fade: tween(220ms, FastOutSlowIn)
  * → crisp, not sluggish Stagger: 40ms per list item → cascade, not wall
+ *
+ * Surface pass (on top of the motion work above): the folder card and
+ * preview-list panel were the two "generic card" spots — an outlined
+ * border with no real tonal identity — so both now use [Card] on
+ * [PanelShape] with a `surfaceContainerLow` background instead of
+ * `OutlinedCard`, giving the screen two clear, consistently-shaped anchor
+ * surfaces rather than a border around everything. Typography, spacing,
+ * and color continue to come entirely from [MaterialTheme] — no new fonts
+ * or dependencies were introduced.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -146,15 +167,14 @@ fun RenScreen(viewModel: RenViewModel) {
 
       val folderSelected = state.folderUri != null
 
-      // Card container colour transitions from surfaceVariant →
-      // primaryContainer
-      // when a folder is picked — immediate visual confirmation without a
-      // toast.
+      // Card container colour transitions from surfaceContainerLow →
+      // primaryContainer when a folder is picked — immediate visual
+      // confirmation without a toast.
       val cardContainerColor by
         animateColorAsState(
           targetValue =
             if (folderSelected) MaterialTheme.colorScheme.primaryContainer
-            else MaterialTheme.colorScheme.surfaceVariant,
+            else MaterialTheme.colorScheme.surfaceContainerLow,
           animationSpec =
             tween(durationMillis = 300, easing = FastOutSlowInEasing),
           label = "folderCardColor",
@@ -182,7 +202,7 @@ fun RenScreen(viewModel: RenViewModel) {
 
         // animateContentSize lets the card grow/shrink smoothly if
         // the folder name wraps to a second line.
-        OutlinedCard(
+        Card(
           modifier =
             Modifier.fillMaxWidth()
               .animateContentSize(
@@ -191,6 +211,12 @@ fun RenScreen(viewModel: RenViewModel) {
                     dampingRatio = Spring.DampingRatioMediumBouncy,
                     stiffness = Spring.StiffnessMedium,
                   )),
+          shape = PanelShape,
+          colors =
+            CardDefaults.cardColors(
+              containerColor = cardContainerColor,
+              contentColor = cardContentColor,
+            ),
         ) {
           Row(
             modifier =
@@ -458,8 +484,19 @@ fun RenScreen(viewModel: RenViewModel) {
               },
           )
 
-          Box(modifier = Modifier.weight(1f)) {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+          Card(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            shape = PanelShape,
+            colors =
+              CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+              ),
+          ) {
+            LazyColumn(
+              modifier = Modifier.fillMaxSize(),
+              contentPadding = PaddingValues(vertical = 4.dp),
+              verticalArrangement = Arrangement.spacedBy(0.dp),
+            ) {
               // Staggered entry: each item fades + slides in 40ms
               // after the previous, so the list cascades in rather
               // than appearing as a sudden wall of content.
@@ -488,7 +525,14 @@ fun RenScreen(viewModel: RenViewModel) {
                 ) {
                   Column {
                     PreviewItem(preview)
-                    HorizontalDivider()
+                    // Skip the divider after the last row so the panel
+                    // doesn't end on a stray line against its own edge.
+                    if (index != state.previews.lastIndex) {
+                      HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                      )
+                    }
                   }
                 }
               }
@@ -556,7 +600,31 @@ fun RenScreen(viewModel: RenViewModel) {
         }
       }
 
-      if (state.previews.isEmpty()) {
+      if (state.previews.isEmpty() && !state.isLoadingPreview) {
+        // Previously an empty Box — nothing told the user what to do next
+        // before their first preview. Reuses the folder icon already
+        // imported above so this costs no new dependency.
+        Column(
+          modifier = Modifier.weight(1f).fillMaxWidth(),
+          verticalArrangement = Arrangement.Center,
+          horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+          Icon(
+            imageVector = Icons.Outlined.FolderOpen,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.outlineVariant,
+            modifier = Modifier.size(40.dp),
+          )
+          Spacer(Modifier.height(12.dp))
+          Text(
+            text = stringResource(R.string.empty_state_hint),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 40.dp),
+          )
+        }
+      } else if (state.previews.isEmpty()) {
         Box(modifier = Modifier.weight(1f))
       }
     }
@@ -569,10 +637,22 @@ fun RenScreen(viewModel: RenViewModel) {
     AlertDialog(
       onDismissRequest = viewModel::clearPreview,
       title = {
-        Text(
-          stringResource(
-            if (allOk) R.string.dialog_result_title_ok
-            else R.string.dialog_result_title_partial))
+        if (allOk) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Outlined.CheckCircle,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.size(22.dp),
+            )
+            Text(stringResource(R.string.dialog_result_title_ok))
+          }
+        } else {
+          Text(stringResource(R.string.dialog_result_title_partial))
+        }
       },
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
