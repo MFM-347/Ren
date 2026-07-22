@@ -83,10 +83,10 @@ import dev.mfm.ren.ui.components.PreviewItem
 import dev.mfm.ren.viewmodel.RenViewModel
 
 /**
- * Corner radius shared by the folder-selection card and the preview-list panel
- * so the two surfaces read as one visual family. Deliberately softer than
- * [MaterialTheme]'s default `large` (16.dp) shape, without going so large it
- * reads as a pill on a full-width container.
+ * Corner radius shared by the folder-selection card and the preview-list
+ * panel so the two surfaces read as one visual family. Deliberately softer
+ * than [MaterialTheme]'s default `large` (16.dp) shape, without going so
+ * large it reads as a pill on a full-width container.
  */
 private val PanelShape = RoundedCornerShape(20.dp)
 
@@ -106,11 +106,14 @@ private val PanelShape = RoundedCornerShape(20.dp)
  * → crisp, not sluggish Stagger: 40ms per list item → cascade, not wall
  *
  * Surface pass (on top of the motion work above): the folder card and
- * preview-list panel were the two "generic card" spots — an outlined border
- * with no real tonal identity — so both now use [Card] on [PanelShape] with a
- * `surfaceContainerLow` background instead of `OutlinedCard`, giving the screen
- * two clear, consistently-shaped anchor surfaces rather than a border around
- * everything. Typography, spacing, and color continue to come entirely from
+ * preview-list panel were the two "generic card" spots — an outlined
+ * border with no real tonal identity — so both now use [Card] on
+ * [PanelShape] with a `surfaceContainer` background instead of
+ * `OutlinedCard`, giving the screen two clear, consistently-shaped anchor
+ * surfaces rather than a border around everything. `surfaceContainer` (not
+ * the lower-contrast `surfaceContainerLow`) so the panels stay visibly
+ * distinct from the scaffold background rather than nearly blending into
+ * it. Typography, spacing, and color continue to come entirely from
  * [MaterialTheme] — no new fonts or dependencies were introduced.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -166,14 +169,16 @@ fun RenScreen(viewModel: RenViewModel) {
 
       val folderSelected = state.folderUri != null
 
-      // Card container colour transitions from surfaceContainerLow →
+      // Card container colour transitions from surfaceContainer →
       // primaryContainer when a folder is picked — immediate visual
-      // confirmation without a toast.
+      // confirmation without a toast. surfaceContainer (not
+      // surfaceContainerLow) so the unselected state still reads as a
+      // distinct card against the scaffold background.
       val cardContainerColor by
         animateColorAsState(
           targetValue =
             if (folderSelected) MaterialTheme.colorScheme.primaryContainer
-            else MaterialTheme.colorScheme.surfaceContainerLow,
+            else MaterialTheme.colorScheme.surfaceContainer,
           animationSpec =
             tween(durationMillis = 300, easing = FastOutSlowInEasing),
           label = "folderCardColor",
@@ -488,7 +493,7 @@ fun RenScreen(viewModel: RenViewModel) {
             shape = PanelShape,
             colors =
               CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
               ),
           ) {
             LazyColumn(
