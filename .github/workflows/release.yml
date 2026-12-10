@@ -24,8 +24,8 @@ jobs:
       - name: Decrypt keystore
         run: |
           gpg --batch --yes --passphrase "${{ secrets.GPG_PASSWORD }}" \
-              -o app/keystore/transfer-key.jks \
-              -d app/keystore/transfer-key.jks.gpg
+              -o app/keystore.jks \
+              -d app/keystore.jks.gpg
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
