@@ -217,19 +217,18 @@ class RenViewModel(application: Application) : AndroidViewModel(application) {
         }
 
       _uiState.update { current ->
-        if (
-          requestId != previewRequestId ||
+        if (requestId != previewRequestId ||
           current.folderUri != state.folderUri ||
           current.baseName != state.baseName ||
-          current.order != state.order
-        ) {
+          current.order != state.order) {
           current
         } else {
           current.copy(
             previews = previews,
             isLoadingPreview = false,
             error =
-              if (previews.isEmpty()) "No eligible files found in this folder." else null,
+              if (previews.isEmpty()) "No eligible files found in this folder."
+              else null,
           )
         }
       }
@@ -239,7 +238,8 @@ class RenViewModel(application: Application) : AndroidViewModel(application) {
   fun confirmRenames() {
     val state = _uiState.value
     val uri = state.folderUri ?: return
-    if (state.previews.isEmpty() || state.isApplying || state.isLoadingPreview) return
+    if (state.previews.isEmpty() || state.isApplying || state.isLoadingPreview)
+      return
     if (FileRenamer.validateBaseName(state.baseName) != null) return
 
     _uiState.update { it.copy(isApplying = true, error = null) }
@@ -262,7 +262,8 @@ class RenViewModel(application: Application) : AndroidViewModel(application) {
             isApplying = false,
             previews = freshPreview,
             result = null,
-            error = "Folder contents changed. Review the refreshed preview before confirming.",
+            error =
+              "Folder contents changed. Review the refreshed preview before confirming.",
           )
         }
         return@launch

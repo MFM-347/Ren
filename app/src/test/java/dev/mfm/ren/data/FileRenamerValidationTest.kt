@@ -15,7 +15,7 @@ class FileRenamerValidationTest {
   @Test
   fun rejectsEveryForbiddenCharacter() {
     for (character in listOf("/", "\\", ":", "*", "?", "\"", "<", ">", "|")) {
-    assertNotNull(FileRenamer.validateBaseName("holiday$character photos"))
+      assertNotNull(FileRenamer.validateBaseName("holiday$character photos"))
     }
   }
 

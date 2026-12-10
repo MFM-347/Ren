@@ -339,7 +339,8 @@ fun RenScreen(viewModel: RenViewModel) {
               text =
                 if (isError) {
                   stringResource(
-                    if (state.baseName.isBlank()) R.string.error_base_name_required
+                    if (state.baseName.isBlank())
+                      R.string.error_base_name_required
                     else R.string.error_base_name_invalid)
                 } else {
                   stringResource(R.string.hint_base_name_pattern)
@@ -669,7 +670,8 @@ fun RenScreen(viewModel: RenViewModel) {
           Text(
             stringResource(R.string.dialog_result_success, result.successCount))
           if (result.unchangedCount > 0) {
-            Text("${result.unchangedCount} file(s) were already correctly named.")
+            Text(
+              "${result.unchangedCount} file(s) were already correctly named.")
           }
           if (result.failures.isNotEmpty()) {
             Spacer(Modifier.height(4.dp))
@@ -686,7 +688,8 @@ fun RenScreen(viewModel: RenViewModel) {
           if (result.uncertain.isNotEmpty()) {
             Spacer(Modifier.height(4.dp))
             Text(
-              text = "Could not verify the final name for:\\n${result.uncertain.joinToString("\\n")}",
+              text =
+                "Could not verify the final name for:\\n${result.uncertain.joinToString("\\n")}",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.tertiary,
             )

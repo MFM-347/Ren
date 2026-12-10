@@ -13,7 +13,8 @@ import java.util.Locale
  */
 object FileRenamer {
 
-  private val forbiddenBaseNameCharacters = setOf('/', '\\', ':', '*', '?', '"', '<', '>', '|')
+  private val forbiddenBaseNameCharacters =
+    setOf('/', '\\', ':', '*', '?', '"', '<', '>', '|')
 
   fun validateBaseName(value: String): String? {
     if (value.isBlank()) return "Enter a base name."
@@ -50,43 +51,51 @@ object FileRenamer {
   ): List<RenamePreview> {
     if (validateBaseName(baseName) != null) return emptyList()
     val root = DocumentFile.fromTreeUri(context, treeUri) ?: return emptyList()
-    val children = try {
-      root.listFiles().toList()
-    } catch (_: Exception) {
-      return emptyList()
-    }
-
-    val reserved = children.mapNotNull { it.name }.mapTo(mutableSetOf(), ::collisionKey)
-    val files = children.mapNotNull { doc ->
+    val children =
       try {
-        if (!doc.isFile) return@mapNotNull null
-        val name = doc.name ?: return@mapNotNull null
-        Entry(doc, name, doc.lastModified())
+        root.listFiles().toList()
       } catch (_: Exception) {
-        null
+        return emptyList()
       }
-    }
 
-    val sorted = when (order) {
-      RenameOrder.OLDEST_FIRST -> files.sortedWith(
-        compareBy<Entry> { it.modified <= 0L }
-          .thenBy { if (it.modified <= 0L) Long.MAX_VALUE else it.modified }
-          .thenComparator { a, b -> naturalCompare(a.name, b.name) }
-          .thenBy { it.name }
-      )
-      RenameOrder.NEWEST_FIRST -> files.sortedWith(
-        compareBy<Entry> { it.modified <= 0L }
-          .thenByDescending { if (it.modified <= 0L) 0L else it.modified }
-          .thenComparator { a, b -> naturalCompare(a.name, b.name) }
-          .thenBy { it.name }
-      )
-      RenameOrder.NAME_A_TO_Z -> files.sortedWith { a, b ->
-        naturalCompare(a.name, b.name).takeIf { it != 0 } ?: a.name.compareTo(b.name)
+    val reserved =
+      children.mapNotNull { it.name }.mapTo(mutableSetOf(), ::collisionKey)
+    val files =
+      children.mapNotNull { doc ->
+        try {
+          if (!doc.isFile) return@mapNotNull null
+          val name = doc.name ?: return@mapNotNull null
+          Entry(doc, name, doc.lastModified())
+        } catch (_: Exception) {
+          null
+        }
       }
-      RenameOrder.NAME_Z_TO_A -> files.sortedWith { a, b ->
-        naturalCompare(b.name, a.name).takeIf { it != 0 } ?: b.name.compareTo(a.name)
+
+    val sorted =
+      when (order) {
+        RenameOrder.OLDEST_FIRST ->
+          files.sortedWith(
+            compareBy<Entry> { it.modified <= 0L }
+              .thenBy { if (it.modified <= 0L) Long.MAX_VALUE else it.modified }
+              .thenComparator { a, b -> naturalCompare(a.name, b.name) }
+              .thenBy { it.name })
+        RenameOrder.NEWEST_FIRST ->
+          files.sortedWith(
+            compareBy<Entry> { it.modified <= 0L }
+              .thenByDescending { if (it.modified <= 0L) 0L else it.modified }
+              .thenComparator { a, b -> naturalCompare(a.name, b.name) }
+              .thenBy { it.name })
+        RenameOrder.NAME_A_TO_Z ->
+          files.sortedWith { a, b ->
+            naturalCompare(a.name, b.name).takeIf { it != 0 }
+              ?: a.name.compareTo(b.name)
+          }
+        RenameOrder.NAME_Z_TO_A ->
+          files.sortedWith { a, b ->
+            naturalCompare(b.name, a.name).takeIf { it != 0 }
+              ?: b.name.compareTo(a.name)
+          }
       }
-    }
 
     var number = 1
     return sorted.map { entry ->
@@ -117,19 +126,26 @@ object FileRenamer {
     treeUri: Uri,
     previews: List<RenamePreview>,
   ): RenameResult {
-    val root = DocumentFile.fromTreeUri(context, treeUri)
-      ?: return RenameResult(previews.size, 0, 0, previews.map { it.originalName })
+    val root =
+      DocumentFile.fromTreeUri(context, treeUri)
+        ?: return RenameResult(
+          previews.size, 0, 0, previews.map { it.originalName })
 
     val unchanged = previews.count { it.originalName == it.newName }
     val pending = previews.filter { it.originalName != it.newName }
     val failures = mutableListOf<String>()
     val uncertain = mutableListOf<String>()
     var successes = 0
-    val batchReserved = try {
-      root.listFiles().mapNotNull { it.name }.mapTo(mutableSetOf(), ::collisionKey)
-    } catch (_: Exception) {
-      return RenameResult(previews.size, 0, unchanged, pending.map { it.originalName })
-    }
+    val batchReserved =
+      try {
+        root
+          .listFiles()
+          .mapNotNull { it.name }
+          .mapTo(mutableSetOf(), ::collisionKey)
+      } catch (_: Exception) {
+        return RenameResult(
+          previews.size, 0, unchanged, pending.map { it.originalName })
+      }
     // Reserve all planned targets too, so a late collision cannot steal a
     // name already assigned to a later item in this batch.
     previews.forEach { batchReserved += collisionKey(it.newName) }
@@ -137,21 +153,26 @@ object FileRenamer {
     pending.forEach { preview ->
       try {
         val children = root.listFiles()
-        children.mapNotNull { it.name }.forEach { batchReserved += collisionKey(it) }
+        children
+          .mapNotNull { it.name }
+          .forEach { batchReserved += collisionKey(it) }
         val source = children.firstOrNull { it.uri == preview.uri }
-        if (
-          source == null ||
+        if (source == null ||
           source.name != preview.originalName ||
-          (preview.lastModified > 0L && source.lastModified() != preview.lastModified)
-        ) {
+          (preview.lastModified > 0L &&
+            source.lastModified() != preview.lastModified)) {
           failures += preview.originalName
           return@forEach
         }
 
         val extension = extensionOf(preview.originalName)
-        val base = preview.newName.removeSuffix(extension).substringBeforeLast('-')
-        val initialNumber = preview.newName.removeSuffix(extension)
-          .substringAfterLast('-').toIntOrNull() ?: 1
+        val base =
+          preview.newName.removeSuffix(extension).substringBeforeLast('-')
+        val initialNumber =
+          preview.newName
+            .removeSuffix(extension)
+            .substringAfterLast('-')
+            .toIntOrNull() ?: 1
 
         batchReserved.remove(collisionKey(preview.newName))
         var number = initialNumber
@@ -166,10 +187,14 @@ object FileRenamer {
         if (!renamed) {
           failures += preview.originalName
         } else {
-          val verified = try {
-            root.listFiles().firstOrNull { it.name == target }
-          } catch (_: Exception) { null }
-          if (verified != null) successes++ else uncertain += preview.originalName
+          val verified =
+            try {
+              root.listFiles().firstOrNull { it.name == target }
+            } catch (_: Exception) {
+              null
+            }
+          if (verified != null) successes++
+          else uncertain += preview.originalName
         }
       } catch (_: Exception) {
         failures += preview.originalName

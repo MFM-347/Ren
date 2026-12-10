@@ -28,7 +28,9 @@
     <string
     name="error_base_name_required"
   >Enter a base name before previewing.</string>
-    <string name="error_base_name_invalid">Use a name without / \\ : * ? " &lt; &gt; | characters.</string>
+    <string
+    name="error_base_name_invalid"
+  >Use a name without / \\ : * ? " &lt; &gt; | characters.</string>
 
     <!-- Base name field -->
     <string name="placeholder_base_name">e.g. vacation-photo</string>
