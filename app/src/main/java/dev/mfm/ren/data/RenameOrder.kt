@@ -1,13 +1,9 @@
 package dev.mfm.ren.data
 
-/**
- * Mirrors the `-r/--order` choices from the original Python CLI:
- * - ALPHABET: sort by filename, ascending
- * - NEWEST_FIRST: sort by last-modified time, descending
- * - OLDEST_FIRST: sort by last-modified time, ascending (CLI default)
- */
+/** Supported deterministic ordering modes for a batch preview. */
 enum class RenameOrder(val label: String) {
-  ALPHABET("Alphabetical"),
-  NEWEST_FIRST("Newest first"),
-  OLDEST_FIRST("Oldest first"),
+  OLDEST_FIRST("Modified date · oldest first"),
+  NEWEST_FIRST("Modified date · newest first"),
+  NAME_A_TO_Z("Name · A to Z"),
+  NAME_Z_TO_A("Name · Z to A"),
 }

@@ -3,40 +3,44 @@ package dev.mfm.ren.data
 import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
+import java.text.Normalizer
+import java.util.Locale
 
 /**
- * Core renaming logic, ported from the original Python CLI's `rename_files`
- * function. Two responsibilities are split apart on purpose:
- * - [buildPreview] is pure / read-only. It lists the files under the chosen SAF
- *   tree, sorts them per [RenameOrder], and computes what each file's new name
- *   *would* be -- without touching anything on disk. This backs the "Simulate"
- *   mode and the confirmation screen.
- * - [applyRenames] takes a (possibly user-edited) list of [RenamePreview] and
- *   actually performs the renames via DocumentFile.
- *
- * Collision handling: the original Python script renames in a single pass with
- * `os.rename`, which can throw or silently clobber a file if a target name
- * (e.g. "photo-3.jpg") already exists among the *source* files. SAF's
- * DocumentFile.renameTo behaves similarly -- some providers will throw, others
- * will create a "(1)" suffix you don't expect. To avoid that entirely,
- * [applyRenames] renames every file to a temporary, guaranteed-unique name
- * first, then renames each temp file to its real target name in a second pass.
- * This makes the whole operation safe even when the target name set overlaps
- * with the source name set.
+ * SAF-backed file listing, deterministic preview generation, and sequential
+ * rename execution. Existing direct-child names are reserved throughout a
+ * batch: Ren never depends on rename order or temporary intermediate names.
  */
 object FileRenamer {
 
+  private val forbiddenBaseNameCharacters = setOf('/', '\\', ':', '*', '?', '"', '<', '>', '|')
+
+  fun validateBaseName(value: String): String? {
+    if (value.isBlank()) return "Enter a base name."
+    if (value.any { it in forbiddenBaseNameCharacters }) {
+      return "The base name contains a character that isn't allowed."
+    }
+    return null
+  }
+
+  data class RenameResult(
+    val attemptedCount: Int,
+    val successCount: Int,
+    val unchangedCount: Int,
+    val failures: List<String>,
+    val uncertain: List<String> = emptyList(),
+  )
+
+  private data class Entry(
+    val document: DocumentFile,
+    val name: String,
+    val modified: Long,
+  )
+
   /**
-   * Lists files directly inside [treeUri], sorts them according to [order], and
-   * returns the proposed rename for each one. Subdirectories are skipped
-   * (DocumentFile.isFile == false), matching the original script's
-   * `os.path.isfile` filter.
-   *
-   * Performance note: DocumentFile.listFiles() issues a single bulk query via
-   * the SAF ContentProvider, which is significantly cheaper than querying each
-   * child individually. We call it exactly once here and read .name and
-   * .lastModified() from the returned instances, which on most providers are
-   * populated from the same bulk cursor and do not incur additional IPC calls.
+   * Preview uses all direct-child names (including directories and unsupported
+   * entries) as reserved names, while only files with readable names enter the
+   * rename candidate list. Subdirectories are never traversed.
    */
   fun buildPreview(
     context: Context,
@@ -44,158 +48,176 @@ object FileRenamer {
     baseName: String,
     order: RenameOrder,
   ): List<RenamePreview> {
+    if (validateBaseName(baseName) != null) return emptyList()
     val root = DocumentFile.fromTreeUri(context, treeUri) ?: return emptyList()
+    val children = try {
+      root.listFiles().toList()
+    } catch (_: Exception) {
+      return emptyList()
+    }
 
-    val files =
-      root
-        .listFiles()
-        .filter { it.isFile }
-        .mapNotNull { doc ->
-          val name = doc.name ?: return@mapNotNull null
-          Triple(doc, name, doc.lastModified())
-        }
-
-    val sorted =
-      when (order) {
-        RenameOrder.ALPHABET ->
-          files.sortedBy { (_, name, _) -> name.lowercase() }
-
-        RenameOrder.NEWEST_FIRST ->
-          files.sortedByDescending { (_, _, modified) -> modified }
-
-        RenameOrder.OLDEST_FIRST ->
-          files.sortedBy { (_, _, modified) -> modified }
+    val reserved = children.mapNotNull { it.name }.mapTo(mutableSetOf(), ::collisionKey)
+    val files = children.mapNotNull { doc ->
+      try {
+        if (!doc.isFile) return@mapNotNull null
+        val name = doc.name ?: return@mapNotNull null
+        Entry(doc, name, doc.lastModified())
+      } catch (_: Exception) {
+        null
       }
+    }
 
-    return sorted.mapIndexed { index, (doc, name, modified) ->
-      val extension = name.substringAfterLast('.', missingDelimiterValue = "")
-      val newName =
-        if (extension.isEmpty()) {
-          "$baseName-${index + 1}"
-        } else {
-          "$baseName-${index + 1}.$extension"
-        }
+    val sorted = when (order) {
+      RenameOrder.OLDEST_FIRST -> files.sortedWith(
+        compareBy<Entry> { it.modified <= 0L }
+          .thenBy { if (it.modified <= 0L) Long.MAX_VALUE else it.modified }
+          .thenComparator { a, b -> naturalCompare(a.name, b.name) }
+          .thenBy { it.name }
+      )
+      RenameOrder.NEWEST_FIRST -> files.sortedWith(
+        compareBy<Entry> { it.modified <= 0L }
+          .thenByDescending { if (it.modified <= 0L) 0L else it.modified }
+          .thenComparator { a, b -> naturalCompare(a.name, b.name) }
+          .thenBy { it.name }
+      )
+      RenameOrder.NAME_A_TO_Z -> files.sortedWith { a, b ->
+        naturalCompare(a.name, b.name).takeIf { it != 0 } ?: a.name.compareTo(b.name)
+      }
+      RenameOrder.NAME_Z_TO_A -> files.sortedWith { a, b ->
+        naturalCompare(b.name, a.name).takeIf { it != 0 } ?: b.name.compareTo(a.name)
+      }
+    }
+
+    var number = 1
+    return sorted.map { entry ->
+      val extension = extensionOf(entry.name)
+      var target: String
+      do {
+        target = "$baseName-${number.toString().padStart(3, '0')}$extension"
+        number++
+      } while (collisionKey(target) in reserved && target != entry.name)
+      reserved.add(collisionKey(target))
 
       RenamePreview(
-        uri = doc.uri,
-        originalName = name,
-        newName = newName,
-        lastModified = modified,
+        uri = entry.document.uri,
+        originalName = entry.name,
+        newName = target,
+        lastModified = entry.modified,
       )
     }
   }
 
   /**
-   * Result of [applyRenames]: how many files were renamed successfully, and the
-   * original names of any files that failed (so the UI can report them).
-   */
-  data class RenameResult(
-    val successCount: Int,
-    val failures: List<String>,
-  )
-
-  /**
-   * Applies the renames described by [previews]. Entries where
-   * [RenamePreview.originalName] already equals [RenamePreview.newName] are
-   * skipped (no-op, counted as success).
-   *
-   * Two-pass strategy to avoid name collisions between source and target names:
-   * 1. Rename every file that needs changing to a unique temporary name.
-   * 2. Rename each temp file to its real target name.
-   *
-   * If a rename fails partway through pass 2, the affected file is left with
-   * its temporary name rather than silently reverted, and reported in
-   * [RenameResult.failures] -- this mirrors the original script's approach of
-   * printing an error and continuing rather than rolling back everything.
-   *
-   * Performance note: rather than calling listFiles() or findFile() once per
-   * file (which would be O(n²) IPC calls), we snapshot the directory into maps
-   * upfront and between passes. This reduces directory queries from O(n) down
-   * to O(1) -- two bulk listFiles() calls total regardless of file count.
+   * Rechecks source identity and target availability immediately before each
+   * operation. If a target became occupied after preview, numbering advances
+   * until an unused name is found. No overwrite or batch-wide temporary rename.
    */
   fun applyRenames(
     context: Context,
     treeUri: Uri,
     previews: List<RenamePreview>,
   ): RenameResult {
-    val root =
-      DocumentFile.fromTreeUri(context, treeUri)
-        ?: return RenameResult(0, previews.map { it.originalName })
+    val root = DocumentFile.fromTreeUri(context, treeUri)
+      ?: return RenameResult(previews.size, 0, 0, previews.map { it.originalName })
 
-    val toProcess = previews.filter { it.originalName != it.newName }
-    if (toProcess.isEmpty()) {
-      return RenameResult(previews.size, emptyList())
-    }
-
-    val tempPrefix = "__Ren_tmp_${System.currentTimeMillis()}_"
-
-    // Snapshot the directory once into a uri→DocumentFile map so that
-    // pass 1 can resolve each file in O(1) instead of calling findFile()
-    // or listFiles() once per file (which would be O(n²) IPC calls).
-    val uriToDoc: Map<Uri, DocumentFile> =
-      root.listFiles().associateBy { it.uri }
-
-    // Pass 1: move everything that needs renaming to a unique temp name.
-    // `Pending.doc` tracks the resolved DocumentFile for each preview;
-    // it's set to null if that document can't be found or its rename
-    // fails, so pass 2 can skip it.
-    data class Pending(val preview: RenamePreview, var doc: DocumentFile?)
-
-    val pending =
-      toProcess.map { preview -> Pending(preview, uriToDoc[preview.uri]) }
-
+    val unchanged = previews.count { it.originalName == it.newName }
+    val pending = previews.filter { it.originalName != it.newName }
     val failures = mutableListOf<String>()
+    val uncertain = mutableListOf<String>()
+    var successes = 0
+    val batchReserved = try {
+      root.listFiles().mapNotNull { it.name }.mapTo(mutableSetOf(), ::collisionKey)
+    } catch (_: Exception) {
+      return RenameResult(previews.size, 0, unchanged, pending.map { it.originalName })
+    }
+    // Reserve all planned targets too, so a late collision cannot steal a
+    // name already assigned to a later item in this batch.
+    previews.forEach { batchReserved += collisionKey(it.newName) }
 
-    pending.forEachIndexed { index, item ->
-      val doc = item.doc
-      if (doc == null) {
-        failures.add(item.preview.originalName)
-        return@forEachIndexed
-      }
-      val tempName = "$tempPrefix$index"
-      val renamed =
-        try {
-          doc.renameTo(tempName)
-        } catch (e: Exception) {
-          false
+    pending.forEach { preview ->
+      try {
+        val children = root.listFiles()
+        children.mapNotNull { it.name }.forEach { batchReserved += collisionKey(it) }
+        val source = children.firstOrNull { it.uri == preview.uri }
+        if (
+          source == null ||
+          source.name != preview.originalName ||
+          (preview.lastModified > 0L && source.lastModified() != preview.lastModified)
+        ) {
+          failures += preview.originalName
+          return@forEach
         }
-      if (!renamed) {
-        failures.add(item.preview.originalName)
-        item.doc = null
+
+        val extension = extensionOf(preview.originalName)
+        val base = preview.newName.removeSuffix(extension).substringBeforeLast('-')
+        val initialNumber = preview.newName.removeSuffix(extension)
+          .substringAfterLast('-').toIntOrNull() ?: 1
+
+        batchReserved.remove(collisionKey(preview.newName))
+        var number = initialNumber
+        var target: String
+        do {
+          target = "$base-${number.toString().padStart(3, '0')}$extension"
+          number++
+        } while (collisionKey(target) in batchReserved)
+        batchReserved += collisionKey(target)
+
+        val renamed = source.renameTo(target)
+        if (!renamed) {
+          failures += preview.originalName
+        } else {
+          val verified = try {
+            root.listFiles().firstOrNull { it.name == target }
+          } catch (_: Exception) { null }
+          if (verified != null) successes++ else uncertain += preview.originalName
+        }
+      } catch (_: Exception) {
+        failures += preview.originalName
       }
     }
 
-    // Re-snapshot the directory between passes. Some SAF providers change
-    // a document's Uri after renameTo without updating the existing
-    // DocumentFile instance, so we resolve by temp name from a fresh
-    // listing rather than reusing the stale instances from pass 1.
-    // This is one bulk IPC call instead of one findFile() call per file.
-    val nameToDoc: Map<String, DocumentFile> =
-      root.listFiles().associateBy { it.name ?: "" }
+    return RenameResult(
+      attemptedCount = pending.size,
+      successCount = successes,
+      unchangedCount = unchanged,
+      failures = failures,
+      uncertain = uncertain,
+    )
+  }
 
-    // Pass 2: rename each successfully-moved temp file to its final name.
-    pending.forEachIndexed { index, item ->
-      if (item.doc == null) return@forEachIndexed
+  private fun extensionOf(name: String): String {
+    val dot = name.lastIndexOf('.')
+    return if (dot > 0) name.substring(dot) else ""
+  }
 
-      val tempName = "$tempPrefix$index"
-      val current = nameToDoc[tempName]
-      if (current == null) {
-        failures.add(item.preview.originalName)
-        return@forEachIndexed
-      }
+  private fun collisionKey(name: String): String =
+    Normalizer.normalize(name, Normalizer.Form.NFC).lowercase(Locale.ROOT)
 
-      val renamed =
-        try {
-          current.renameTo(item.preview.newName)
-        } catch (e: Exception) {
-          false
-        }
-      if (!renamed) {
-        failures.add(item.preview.originalName)
+  /** Case-insensitive, numeric-aware comparison (file2 sorts before file10). */
+  private fun naturalCompare(left: String, right: String): Int {
+    var i = 0
+    var j = 0
+    while (i < left.length && j < right.length) {
+      val a = left[i]
+      val b = right[j]
+      if (a.isDigit() && b.isDigit()) {
+        val aStart = i
+        val bStart = j
+        while (i < left.length && left[i].isDigit()) i++
+        while (j < right.length && right[j].isDigit()) j++
+        val aDigits = left.substring(aStart, i).trimStart('0').ifEmpty { "0" }
+        val bDigits = right.substring(bStart, j).trimStart('0').ifEmpty { "0" }
+        val lengthCompare = aDigits.length.compareTo(bDigits.length)
+        if (lengthCompare != 0) return lengthCompare
+        val numberCompare = aDigits.compareTo(bDigits)
+        if (numberCompare != 0) return numberCompare
+      } else {
+        val compare = a.lowercaseChar().compareTo(b.lowercaseChar())
+        if (compare != 0) return compare
+        i++
+        j++
       }
     }
-
-    val successCount = previews.size - failures.size
-    return RenameResult(successCount, failures)
+    return (left.length - i).compareTo(right.length - j)
   }
 }

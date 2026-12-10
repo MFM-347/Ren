@@ -38,12 +38,14 @@ data class RenUiState(
   // Inline validation flags — set on failed Preview attempt, cleared on fix.
   val showFolderError: Boolean = false,
   val showBaseNameError: Boolean = false,
+  val baseNameError: String? = null,
 )
 
 class RenViewModel(application: Application) : AndroidViewModel(application) {
 
   private val _uiState = MutableStateFlow(RenUiState())
   val uiState: StateFlow<RenUiState> = _uiState
+  private var previewRequestId = 0L
 
   companion object {
     private const val PREFS_NAME = "Ren_prefs"
@@ -101,6 +103,7 @@ class RenViewModel(application: Application) : AndroidViewModel(application) {
    * thread.
    */
   fun onFolderSelected(uri: Uri) {
+    previewRequestId++
     val resolver = getApplication<Application>().contentResolver
     resolver.takePersistableUriPermission(
       uri,
@@ -136,20 +139,33 @@ class RenViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun onBaseNameChanged(value: String) {
+    previewRequestId++
     _uiState.update {
       it.copy(
         baseName = value,
+        previews = emptyList(),
         result = null,
-        showBaseNameError = false, // clear as soon as the user starts typing
+        isLoadingPreview = false,
+        showBaseNameError = false,
+        baseNameError = null,
       )
     }
   }
 
   fun onOrderChanged(order: RenameOrder) {
-    _uiState.update { it.copy(order = order, result = null) }
+    previewRequestId++
+    _uiState.update {
+      it.copy(
+        order = order,
+        previews = emptyList(),
+        result = null,
+        isLoadingPreview = false,
+      )
+    }
   }
 
   fun clearPreview() {
+    previewRequestId++
     _uiState.update {
       it.copy(previews = emptyList(), result = null, error = null)
     }
@@ -165,18 +181,20 @@ class RenViewModel(application: Application) : AndroidViewModel(application) {
     // Validate both fields before touching the filesystem, and surface errors
     // inline rather than via a blocking dialog.
     val folderMissing = state.folderUri == null
-    val baseNameBlank = state.baseName.isBlank()
+    val baseNameError = FileRenamer.validateBaseName(state.baseName)
 
-    if (folderMissing || baseNameBlank) {
+    if (folderMissing || baseNameError != null) {
       _uiState.update {
         it.copy(
           showFolderError = folderMissing,
-          showBaseNameError = baseNameBlank,
+          showBaseNameError = baseNameError != null,
+          baseNameError = baseNameError,
         )
       }
       return
     }
 
+    val requestId = ++previewRequestId
     _uiState.update {
       it.copy(
         isLoadingPreview = true,
@@ -192,19 +210,28 @@ class RenViewModel(application: Application) : AndroidViewModel(application) {
         withContext(Dispatchers.IO) {
           FileRenamer.buildPreview(
             context = getApplication(),
-            treeUri = state.folderUri!!,
+            treeUri = state.folderUri,
             baseName = state.baseName.trim(),
             order = state.order,
           )
         }
 
-      _uiState.update {
-        it.copy(
-          previews = previews,
-          isLoadingPreview = false,
-          error =
-            if (previews.isEmpty()) "No files found in this folder." else null,
-        )
+      _uiState.update { current ->
+        if (
+          requestId != previewRequestId ||
+          current.folderUri != state.folderUri ||
+          current.baseName != state.baseName ||
+          current.order != state.order
+        ) {
+          current
+        } else {
+          current.copy(
+            previews = previews,
+            isLoadingPreview = false,
+            error =
+              if (previews.isEmpty()) "No eligible files found in this folder." else null,
+          )
+        }
       }
     }
   }
@@ -212,15 +239,39 @@ class RenViewModel(application: Application) : AndroidViewModel(application) {
   fun confirmRenames() {
     val state = _uiState.value
     val uri = state.folderUri ?: return
-    if (state.previews.isEmpty()) return
+    if (state.previews.isEmpty() || state.isApplying || state.isLoadingPreview) return
+    if (FileRenamer.validateBaseName(state.baseName) != null) return
 
     _uiState.update { it.copy(isApplying = true, error = null) }
 
     viewModelScope.launch {
+      val context = getApplication<Application>()
+      val freshPreview =
+        withContext(Dispatchers.IO) {
+          FileRenamer.buildPreview(
+            context = context,
+            treeUri = uri,
+            baseName = state.baseName.trim(),
+            order = state.order,
+          )
+        }
+
+      if (freshPreview != state.previews) {
+        _uiState.update {
+          it.copy(
+            isApplying = false,
+            previews = freshPreview,
+            result = null,
+            error = "Folder contents changed. Review the refreshed preview before confirming.",
+          )
+        }
+        return@launch
+      }
+
       val result =
         withContext(Dispatchers.IO) {
           FileRenamer.applyRenames(
-            context = getApplication(),
+            context = context,
             treeUri = uri,
             previews = state.previews,
           )

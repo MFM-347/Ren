@@ -274,6 +274,7 @@ fun RenScreen(viewModel: RenViewModel) {
 
         FilledTonalButton(
           onClick = { folderPicker.launch(null) },
+          enabled = !state.isApplying,
           modifier =
             Modifier.fillMaxWidth().semantics {
               contentDescription = folderButtonCd
@@ -322,6 +323,7 @@ fun RenScreen(viewModel: RenViewModel) {
       OutlinedTextField(
         value = state.baseName,
         onValueChange = viewModel::onBaseNameChanged,
+        enabled = !state.isApplying,
         label = { Text(stringResource(R.string.label_base_name)) },
         placeholder = { Text(stringResource(R.string.placeholder_base_name)) },
         supportingText = {
@@ -335,9 +337,13 @@ fun RenScreen(viewModel: RenViewModel) {
           ) { isError ->
             Text(
               text =
-                stringResource(
-                  if (isError) R.string.error_base_name_required
-                  else R.string.hint_base_name_pattern),
+                if (isError) {
+                  stringResource(
+                    if (state.baseName.isBlank()) R.string.error_base_name_required
+                    else R.string.error_base_name_invalid)
+                } else {
+                  stringResource(R.string.hint_base_name_pattern)
+                },
               color =
                 if (isError) MaterialTheme.colorScheme.error
                 else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -353,12 +359,13 @@ fun RenScreen(viewModel: RenViewModel) {
 
       ExposedDropdownMenuBox(
         expanded = orderMenuExpanded,
-        onExpandedChange = { orderMenuExpanded = it },
+        onExpandedChange = { if (!state.isApplying) orderMenuExpanded = it },
       ) {
         OutlinedTextField(
           value = state.order.label,
           onValueChange = {},
           readOnly = true,
+          enabled = !state.isApplying,
           label = { Text(stringResource(R.string.label_order)) },
           trailingIcon = {
             // Chevron rotates 180° when menu opens — Snapseed does
@@ -636,7 +643,7 @@ fun RenScreen(viewModel: RenViewModel) {
   // ── Result dialog ─────────────────────────────────────────────────────────
 
   state.result?.let { result ->
-    val allOk = result.failures.isEmpty()
+    val allOk = result.failures.isEmpty() && result.uncertain.isEmpty()
     AlertDialog(
       onDismissRequest = viewModel::clearPreview,
       title = {
@@ -661,6 +668,9 @@ fun RenScreen(viewModel: RenViewModel) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
           Text(
             stringResource(R.string.dialog_result_success, result.successCount))
+          if (result.unchangedCount > 0) {
+            Text("${result.unchangedCount} file(s) were already correctly named.")
+          }
           if (result.failures.isNotEmpty()) {
             Spacer(Modifier.height(4.dp))
             Text(
@@ -671,6 +681,14 @@ fun RenScreen(viewModel: RenViewModel) {
                 ),
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.error,
+            )
+          }
+          if (result.uncertain.isNotEmpty()) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+              text = "Could not verify the final name for:\\n${result.uncertain.joinToString("\\n")}",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.tertiary,
             )
           }
         }
