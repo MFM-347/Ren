@@ -1,74 +1,194 @@
-# RenPy (Android)
+# Ren
 
-> Android Version of [RenPy](https://github.com/mfm-347/awesome-automations/tree/dev/Automations/RenPy)
+**Ren** is a native Android app for batch-renaming files in a user-selected folder. It creates a numbered filename sequence, preserves each file's existing extension, and lets you review the proposed names before confirming the operation.
 
-A bulk file-renaming app, ported from the original Python CLI to Jetpack Compose.
+> **Version:** 1.0.0  
+> **Application ID:** `dev.mfm.ren`  
+> **Minimum Android version:** Android 8.0 (API 26)
 
-## Setup
+## Features
 
-1. Open this folder in Android Studio (Ladybug or newer recommended for AGP 8.9.x / Kotlin 2.0.x).
-2. Android Studio will detect there's no Gradle wrapper jar and offer to generate
-   one automatically — accept that prompt. (Wrapper binaries can't be produced
-   outside a Gradle/Studio environment, so they're not included in this export.)
-   Alternatively, from a machine with Gradle installed: `gradle wrapper --gradle-version 8.9`.
-3. Sync, then run on a device or emulator running **Android 8.0 (API 26)** or higher.
+- Select a folder using Android's Storage Access Framework (SAF).
+- Rename eligible files directly inside the selected folder.
+- Preview proposed filenames before making changes.
+- Generate names using the pattern `BaseName-001.extension`.
+- Preserve the original extension, including its capitalization.
+- Sort files by:
+  - Modified date — oldest first
+  - Modified date — newest first
+  - Name — A to Z
+  - Name — Z to A
+- Use numeric-aware name sorting (for example, `file2` before `file10`).
+- Adjust numbering to avoid existing names; the app is designed not to overwrite existing entries.
+- Support light and dark themes.
+- Retain access to a selected folder when Android grants persistable SAF permission.
 
-## What changed vs. the CLI
+## How it works
 
-| CLI concept                                     | Android equivalent                                                                                                                              |
-| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `directory` positional arg, raw filesystem path | SAF folder picker (`ActivityResultContracts.OpenDocumentTree`); access persisted via `takePersistableUriPermission` so it survives app restarts |
-| `base_name` positional arg                      | Text field                                                                                                                                      |
-| `-r/--order` (`alphabet`/`new`/`old`)           | Dropdown, same three options, "old" (oldest-first) remains the default                                                                          |
-| `-s/--simulate`                                 | Removed as a flag — **preview is now always shown first**, and renames only happen after the user taps "Confirm renames"                        |
-| `os.rename` per file                            | Two-pass rename via `DocumentFile.renameTo` (see below)                                                                                         |
+1. Open Ren and select a folder.
+2. Enter a base name.
+3. Choose the desired sorting order.
+4. Generate and review the preview.
+5. Confirm the rename operation.
+6. Review the operation result.
 
-## Why a two-pass rename
+Ren processes files directly inside the selected folder. It does not recursively process subfolders.
 
-The original script does `os.rename(old, new)` in a single pass. If the target
-name set overlaps the source name set — e.g. renaming `b.jpg` to `photo-1.jpg`
-when `a.jpg` is _also_ being renamed to `photo-1.jpg` momentarily, or when a
-leftover `photo-3.jpg` already exists in the folder — this can throw or silently
-clobber a file, and SAF's `DocumentFile.renameTo` has similar provider-dependent
-quirks (some providers append a `(1)` suffix instead of failing).
+The filename pattern is:
 
-`FileRenamer.applyRenames` avoids this by:
-
-1. Renaming every file that needs to change to a unique temporary name
-   (`__renpy_tmp_<timestamp>_<index>`).
-2. Renaming each temp file to its real target name.
-
-If anything fails in step 2, that file is left with its temp name and reported
-in the result dialog rather than silently reverted.
-
-## Architecture
-
-```
-data/
-  RenameOrder.kt    - enum: ALPHABET, NEWEST_FIRST, OLDEST_FIRST
-  RenamePreview.kt  - one row: uri, originalName, newName, lastModified
-  FileRenamer.kt    - buildPreview() [read-only] + applyRenames() [mutates]
-viewmodel/
-  RenPyViewModel.kt - holds UI state, persists the chosen folder URI in
-                      SharedPreferences, runs FileRenamer on Dispatchers.IO
-ui/
-  RenPyScreen.kt    - folder picker, base name field, order dropdown,
-                      preview list, confirm button, result/error dialogs
-  components/
-    PreviewItem.kt  - one "old name -> new name" row
+```text
+{baseName}-{number}{extension}
 ```
 
-## Known limitations / next steps
+Example:
 
-- **Performance on very large folders**: `applyRenames` does two
-  `DocumentFile` lookups per renamed file (each a content-provider round
-  trip). Fine for tens-to-hundreds of files; folders with several thousand
-  files will be noticeably slower. If that's a real use case, switch
-  `FileRenamer` to operate on a single cached `listFiles()` snapshot instead
-  of re-querying per file.
-- **No undo**: once "Confirm renames" succeeds, there's no built-in revert.
-  Consider logging the old↔new name pairs to allow a one-tap undo.
-- **Subdirectories are skipped**, matching the original script's
-  `os.path.isfile` filter. If recursive renaming is wanted, `buildPreview`
-  would need to walk `DocumentFile.listFiles()` recursively and decide how
-  to handle naming collisions across subfolders.
+```text
+IMG_20260101.jpg  ->  Vacation-001.jpg
+IMG_20260102.jpg  ->  Vacation-002.jpg
+IMG_20260103.png  ->  Vacation-003.png
+```
+
+Numbering starts at `001` and expands when more digits are required.
+
+## Privacy and storage access
+
+Ren uses Android's Storage Access Framework. The user chooses the folder that the app can access.
+
+- Ren does not require broad shared-storage permissions for its folder workflow.
+- File operations are performed through the selected storage provider.
+- Ren does not need an account or Ren-operated cloud service for its core functionality.
+- Provider capabilities and permissions can vary. A provider may reject an otherwise valid rename operation.
+
+The app's manifest does not declare `READ_EXTERNAL_STORAGE` or `WRITE_EXTERNAL_STORAGE`; access is based on the folder selected by the user through SAF.
+
+## Requirements
+
+The project is configured with:
+
+- Android minimum SDK: **26**
+- Compile SDK: **37**
+- Target SDK: **37**
+- Java / Kotlin JVM target: **21**
+- Kotlin
+- Jetpack Compose
+- Material 3
+- AndroidX DocumentFile
+- Kotlin Coroutines and Lifecycle ViewModel
+- Gradle Wrapper
+
+Use a JDK 21 installation and install Android SDK Platform 37 to build the project with the current configuration.
+
+## Build from source
+
+### 1. Clone the repository
+
+```bash
+git clone https://github.com/<your-username>/Ren.git
+cd Ren
+```
+
+Replace `<your-username>` and `Ren` with the actual GitHub account and repository name.
+
+### 2. Build the debug APK
+
+On macOS or Linux:
+
+```bash
+./gradlew assembleDebug
+```
+
+On Windows:
+
+```bat
+gradlew.bat assembleDebug
+```
+
+The debug APK is normally generated at:
+
+```text
+app/build/outputs/apk/debug/app-debug.apk
+```
+
+### 3. Run unit tests
+
+```bash
+./gradlew testDebugUnitTest
+```
+
+### 4. Run both checks
+
+```bash
+./gradlew testDebugUnitTest assembleDebug
+```
+
+Open the project in Android Studio or a compatible Android IDE if you prefer building and running it through the IDE.
+
+## Project structure
+
+```text
+Ren/
+├── app/
+│   ├── src/
+│   │   ├── main/
+│   │   │   ├── java/dev/mfm/ren/
+│   │   │   │   ├── data/       # Rename logic, ordering, preview models
+│   │   │   │   ├── ui/         # Compose screens and components
+│   │   │   │   ├── viewmodel/  # Screen state and operation coordination
+│   │   │   │   └── MainActivity.kt
+│   │   │   ├── res/            # App resources and launcher icons
+│   │   │   └── AndroidManifest.xml
+│   │   └── test/               # Local unit tests
+│   └── build.gradle.kts
+├── gradle/
+│   ├── libs.versions.toml
+│   └── wrapper/
+├── build.gradle.kts
+├── settings.gradle.kts
+└── gradlew
+```
+
+## Current v1 scope and limitations
+
+Ren v1 focuses on straightforward batch renaming within one selected folder.
+
+The following are not part of the current v1 implementation:
+
+- Recursive subfolder renaming.
+- Text replacement in filenames.
+- Uppercase or lowercase conversion.
+- Custom extension assignment.
+- Custom export directories.
+- Deleting original files.
+- Cloud synchronization.
+- Automatic rollback of a partially completed batch.
+- Background batch execution through a Foreground Service or WorkManager.
+
+Rename operations depend on the selected storage provider. Some files may be unavailable or may not support renaming. A batch can therefore partially complete; check the result reported by the app.
+
+## Testing
+
+Run the local unit tests with:
+
+```bash
+./gradlew testDebugUnitTest
+```
+
+Before publishing a release, also test on physical Android devices and with the storage providers you intend to support. In particular, verify folder selection, permission persistence, collision handling, provider rename behavior, and partial failures.
+
+Do not describe a build or test as passing until it has been run successfully in your own environment.
+
+## Contributing
+
+Issues and pull requests are welcome. When reporting a bug, include:
+
+- Android version and device model.
+- Storage provider and selected folder location (do not share private filenames).
+- Steps to reproduce the problem.
+- Expected and actual behavior.
+- Relevant error output, with personal information removed.
+
+For code changes, run the unit tests and build the debug APK before opening a pull request.
+
+## License
+
+[MIT Licensed](./LICENSE)
