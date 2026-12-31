@@ -72,6 +72,7 @@ jobs:
         run: |
           rm -rf node_modules
           rm -f package.json package-lock.json
+          ./gradlew :wrapper --gradle-version=9.9.4 && ./gradlew :wrapper
 
       - name: Commit and push formatted files
         env:

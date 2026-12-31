@@ -10,6 +10,7 @@ plugins {
 spotless {
   kotlin {
     target("**/*.kt")
+    targetExclude("**/build/**")
     ktfmt().googleStyle().configure {
       it.setMaxWidth(80)
       it.setBlockIndent(2)
